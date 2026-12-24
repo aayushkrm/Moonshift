@@ -45,7 +45,7 @@ Activity Monitor rounds and refreshes slowly. With the panel open, footprint nor
 
 ### Download
 
-[**Download Moonshift-1.0.0.dmg**](https://github.com/aayushkrm/Moonshift/releases/download/v1.0.0/Moonshift-1.0.0.dmg) (40 KB). Open the DMG and drag **Moonshift** to Applications.
+[**Download Moonshift-1.0.0.dmg**](https://github.com/aayushkrm/Moonshift/releases/download/v1.0.0/Moonshift-1.0.0.dmg) (2.0 MB). Open the DMG and drag **Moonshift** to Applications. The download includes the app icon and a DMG volume icon; the running app never loads them, so they add disk size only, not RAM.
 
 The app is ad-hoc signed and not notarized. On first launch, right-click `Moonshift.app` and choose **Open** (or allow it in System Settings → Privacy & Security → **Open Anyway**).
 
@@ -128,6 +128,7 @@ Optional: grant Moonshift Accessibility permission (System Settings → Privacy 
 ## Under the hood
 
 - **Windows without AppKit.** SkyLight creates both windows directly. The moon icon is a fixed 24×24 window at status level (25) with a 2× `CALayer` surface for alpha. The capsule is a 232×50 window at floating level (3) with a 2× layer surface for smooth rounded corners, its top hump, and the dark translucent fill. The panel window and its surface exist only while the panel is open. Window shadows are disabled and there is no background blur, so no halo appears outside the shape.
+- **Icons are disk-only.** `AppIcon.icns` (crescent moon, slider, and capsule, rendered by the same design as the menu bar icon) gives `Moonshift.app` and the DMG volume an icon in Finder. `LSUIElement` apps never draw an app icon, and Moonshift never reads the file, so footprint stays at ~3.0 MB (DMG grows from 40 KB to 2.0 MB).
 - **Direct drawing, no image copies.** CoreGraphics draws the capsule, hump, border, round X button, track, and knob as vectors. The 17 pt crescent moon matches the neighboring 13–17 pt status icons and is rasterized directly into the icon's RGBA buffer at launch with a 4×4 supersample, so it creates no CoreGraphics path or clip cache. The layer image shares the bitmap buffer through `CGImageCreate`; there is no second CGImage copy. No image masks, ImageIO, CoreText, or font caches are loaded. The panel has no labels.
 - **Event port instead of Carbon.** Moonshift reads the SkyLight connection event port (`SLSGetEventPort`) through a `CFMachPort` source on `CFRunLoopRun` and drains it with `SLEventCreateNextEvent`. Two masks request left mouse down, up, and drag. There is no Carbon event dispatcher, no timer, and no polling. Because the app never becomes active, WindowServer sends clicks as background events; clicks outside the moon icon and panel are ignored.
 - **Tiny helper for Night Shift.** CoreBrightness never loads into the menu bar process. Opening the panel runs `moonshift-cli --get-percent` (under 10 ms). A slider commit spawns `moonshift-cli --set N` (20–30 ms child) with `posix_spawn`, so the parent page tables are not copied. `SIGCHLD` is ignored and the child is reaped immediately. `moonshift-cli` sits next to the app binary and is built by `make`.
@@ -162,7 +163,7 @@ $BIN --on
 
 - Moonshift uses private SkyLight calls for windows, the layer surface, the event port, and event masks. A macOS update can break them. If that happens, run `make clean && make appkit` for the AppKit fallback.
 - The bundled `moonshift-cli` must stay next to the `Moonshift` binary. If it is missing, the slider moves but Night Shift does not change.
-- The moon icon is not a system status item. Control Center cannot reorder it, a new menu bar item can overlap it, and it has a fixed position. It uses a black crescent with a thin white rim so it stays visible on light and dark wallpapers; it does not match the system's single-color wallpaper tint.
+- The moon icon is not a system status item. Control Center cannot reorder it, a new menu bar item can overlap it, and it has a fixed position. Because macOS does not pack it with its neighbors, a gap of about 40–60 px separates it from the next status icon; the gap changes as other menu bar items appear and disappear. It uses a black crescent with a thin white rim so it stays visible on light and dark wallpapers; it does not match the system's single-color wallpaper tint.
 - Main display only; a hidden menu bar is not handled.
 - Without Accessibility permission, a click outside does not close the panel and keyboard keys are not captured.
 - One instance runs at a time. There is no Dock icon.

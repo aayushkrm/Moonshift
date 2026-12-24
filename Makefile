@@ -46,7 +46,11 @@ $(APP)/Contents/Resources/menu-icon.png: menu-icon.png
 	mkdir -p $(APP)/Contents/Resources
 	cp menu-icon.png $@
 
-$(APP): $(BIN) $(UI) $(CLI) $(APP)/Contents/Info.plist $(APP)/Contents/Resources/menu-icon.png
+$(APP)/Contents/Resources/AppIcon.icns: AppIcon.icns
+	mkdir -p $(APP)/Contents/Resources
+	cp AppIcon.icns $@
+
+$(APP): $(BIN) $(UI) $(CLI) $(APP)/Contents/Info.plist $(APP)/Contents/Resources/menu-icon.png $(APP)/Contents/Resources/AppIcon.icns
 	codesign $(CODESIGN_FLAGS) "$(UI)"
 	codesign $(CODESIGN_FLAGS) "$(CLI)"
 	codesign $(CODESIGN_FLAGS) "$(APP)"
@@ -54,7 +58,7 @@ $(APP): $(BIN) $(UI) $(CLI) $(APP)/Contents/Info.plist $(APP)/Contents/Resources
 # Optional fallback: the previous AppKit version (about 9-12 MB resident).
 # Run "make clean && make appkit" to build it, and "make clean && make" to
 # switch back to the raw version. It runs on macOS 11 or later.
-appkit: main-appkit.m $(UI) $(CLI) $(APP)/Contents/Info.plist $(APP)/Contents/Resources/menu-icon.png
+appkit: main-appkit.m $(UI) $(CLI) $(APP)/Contents/Info.plist $(APP)/Contents/Resources/menu-icon.png $(APP)/Contents/Resources/AppIcon.icns
 	mkdir -p $(APP)/Contents/MacOS
 	$(CC) $(HELPER_CFLAGS) -fobjc-arc main-appkit.m -o $(BIN) -framework AppKit -framework Foundation
 	strip $(BIN)
@@ -63,14 +67,20 @@ appkit: main-appkit.m $(UI) $(CLI) $(APP)/Contents/Info.plist $(APP)/Contents/Re
 	codesign $(CODESIGN_FLAGS) "$(CLI)"
 	codesign $(CODESIGN_FLAGS) "$(APP)"
 
-# Build a drag-to-Applications disk image in dist/.
+# Build a drag-to-Applications disk image in dist/. The volume carries its own
+# icon (AppIcon.icns as .VolumeIcon.icns with the custom-icon bit set).
 dist: $(APP)
-	rm -rf dist/stage
-	mkdir -p dist/stage
+	rm -rf dist/stage dist/mnt dist/rw.dmg "dist/Moonshift-$(VERSION).dmg"
+	mkdir -p dist/stage dist/mnt
 	cp -R $(APP) dist/stage/
 	ln -s /Applications dist/stage/Applications
-	hdiutil create -volname "Moonshift" -srcfolder dist/stage -ov -format UDZO "dist/Moonshift-$(VERSION).dmg"
-	rm -rf dist/stage
+	hdiutil create -volname "Moonshift" -srcfolder dist/stage -ov -format UDRW -fs HFS+ "dist/rw.dmg"
+	hdiutil attach -nobrowse -noverify -readwrite -mountpoint "$(CURDIR)/dist/mnt" "dist/rw.dmg"
+	cp AppIcon.icns dist/mnt/.VolumeIcon.icns
+	SetFile -a C dist/mnt
+	hdiutil detach dist/mnt
+	hdiutil convert "dist/rw.dmg" -format UDZO -o "dist/Moonshift-$(VERSION).dmg"
+	rm -rf dist/stage dist/mnt dist/rw.dmg
 	@if [ "$(SIGN_ID)" != "-" ]; then codesign --force --timestamp --sign "$(SIGN_ID)" "dist/Moonshift-$(VERSION).dmg"; fi
 
 # Sign, notarize, and staple the DMG. Requires a Developer ID SIGN_ID and a
