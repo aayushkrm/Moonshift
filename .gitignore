@@ -1,4 +1,5 @@
 Moonshift.app/
+dist/
 .DS_Store
 *.dSYM/
 *.log

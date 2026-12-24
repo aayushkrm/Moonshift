@@ -39,6 +39,8 @@ For comparison, on the same machine:
 | Raw app with Carbon event loop | 4.4–4.8 MB idle, 5.3–5.8 MB open |
 | **Moonshift** | **~3.0 MB idle, ~3.7 MB open** |
 
+Activity Monitor rounds and refreshes slowly. With the panel open, footprint normally reads 3.7–3.9 MB and can briefly read higher (up to ~4.8 MB) while Core Animation holds transient panel buffers; closing the panel returns it to ~3.2 MB. In a 4.8 MB open reading, live heap was 577 KB with zero leaks.
+
 ## Install
 
 ### Download
@@ -60,7 +62,59 @@ open Moonshift.app
 
 Move `Moonshift.app` to `/Applications` (and add it to Login Items if you want it at login). It has no Dock icon (`LSUIElement`).
 
-Want the old AppKit build? `make clean && make appkit` builds it from `main-appkit.m` (macOS 11+, about 9–12 MB). `make clean && make` switches back.
+### Compatibility
+
+| Mac / macOS | Status |
+| --- | --- |
+| Apple silicon, macOS 27 | Tested (macOS 27.3.1, 1440×932). The prebuilt DMG is **arm64 only**. |
+| Apple silicon, macOS 26 | Expected to work; the private SkyLight calls are verified on macOS 27 and were stable on macOS 26. Not tested on another Mac. |
+| Apple silicon, macOS 11–25 | Use the AppKit fallback: `make clean && make appkit` (about 9–12 MB). |
+| Intel, macOS 26 | The raw source cross-compiles cleanly for `x86_64` and universal (`make ARCHS="-arch arm64 -arch x86_64"`), but the prebuilt DMG is arm64-only and Intel runtime is not tested. Build on the Intel Mac with that command. |
+| Intel, macOS 11–25 | AppKit fallback only: `make clean && make appkit ARCHS="-arch x86_64"`. |
+
+The raw build needs macOS 26 or later for the SkyLight window, layer, and event-port APIs. The fallback AppKit build from `main-appkit.m` sets `LSMinimumSystemVersion` to 11.0 and about 9–12 MB resident; `make clean && make` switches back to the raw build. Official binaries are only tested on the Apple silicon Mac in this repo's measurements.
+
+## Signing and notarization
+
+The v1.0.0 DMG is **ad-hoc signed** because this build machine has no Developer ID certificate (`security find-identity -v -p codesigning` returns 0 identities). Ad-hoc builds run locally, but Gatekeeper warns when they are downloaded. A warning-free download needs an Apple Developer Program membership, a **Developer ID Application** certificate, and notarization. `make` has targets for this:
+
+1. Install a Developer ID Application certificate in your login keychain and check it:
+
+```sh
+security find-identity -v -p codesigning
+```
+
+2. Build, sign (hardened runtime + secure timestamp), and package:
+
+```sh
+make clean
+make SIGN_ID="Developer ID Application: Your Name (TEAMID)" dist
+```
+
+3. Store notarization credentials once. Use an app-specific password from [appleid.apple.com](https://appleid.apple.com):
+
+```sh
+xcrun notarytool store-credentials "MoonshiftNotary" \
+  --apple-id "you@example.com" --team-id TEAMID --password "app-specific-password"
+```
+
+4. Notarize, staple the ticket, and verify:
+
+```sh
+make notarize SIGN_ID="Developer ID Application: Your Name (TEAMID)" NOTARY_PROFILE="MoonshiftNotary"
+```
+
+`make notarize` submits `dist/Moonshift-1.0.0.dmg` with `notarytool --wait`, staples the ticket, and runs `stapler validate` and `spctl`. Upload the result with:
+
+```sh
+gh release upload v1.0.0 dist/Moonshift-1.0.0.dmg --clobber
+```
+
+Without a Developer ID certificate you cannot remove the Gatekeeper warning for other users. The workarounds are: build from source (`make`; local builds are not quarantined), or right-click the downloaded app and choose **Open**, or clear the quarantine flag:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/Moonshift.app
+```
 
 ## Use
 
