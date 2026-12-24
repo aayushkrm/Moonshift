@@ -41,6 +41,14 @@ For comparison, on the same machine:
 
 ## Install
 
+### Download
+
+[**Download Moonshift-1.0.0.dmg**](https://github.com/aayushkrm/Moonshift/releases/download/v1.0.0/Moonshift-1.0.0.dmg) (40 KB). Open the DMG and drag **Moonshift** to Applications.
+
+The app is ad-hoc signed and not notarized. On first launch, right-click `Moonshift.app` and choose **Open** (or allow it in System Settings → Privacy & Security → **Open Anyway**).
+
+### Build from source
+
 Requirements: macOS 26 or later, and the Apple Command Line Tools (`clang` and `make`). No Xcode project or full Xcode install is needed.
 
 ```sh
