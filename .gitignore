@@ -1,0 +1,5 @@
+Moonshift.app/
+.DS_Store
+*.dSYM/
+*.log
+docs/panel_raw.png

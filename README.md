@@ -1,0 +1,126 @@
+# Moonshift
+
+**Night Shift strength in your menu bar. About 3 MB of RAM. 0.0% idle CPU. No AppKit, no Swift, no Carbon, no dependencies.**
+
+![macOS 26+](https://img.shields.io/badge/macOS-26%2B-111111?logo=apple&logoColor=white)
+![Idle footprint](https://img.shields.io/badge/idle%20footprint-3%20MB-2ea44f)
+![Idle CPU](https://img.shields.io/badge/idle%20CPU-0.0%25-2ea44f)
+![Runtime](https://img.shields.io/badge/AppKit%20%2F%20Swift%20%2F%20Carbon-none-4c6ef5)
+![License](https://img.shields.io/badge/license-MIT-blue)
+
+![Moonshift preview](docs/preview.png)
+
+Moonshift adds the Night Shift slider macOS forgot to put in the menu bar. Click the moon icon, drag the slider, done. The round X quits.
+
+It is an ultra-minimal native macOS menu bar app: a single C process that talks to CoreGraphics and SkyLight directly. There is no AppKit window, no SwiftUI view graph, no Electron, no timer, no polling, and no preferences file. It idles at **about 3 MB** of RAM and **0.0% CPU**, roughly a quarter of the memory of a conventional AppKit menu bar app.
+
+## By the numbers
+
+Measured on this Mac: macOS 27.3.1, Apple silicon, 1440×932 display. Footprint is Apple's `footprint` physical footprint.
+
+| State | Footprint | Notes |
+| --- | --- | --- |
+| Idle | **2.98–3.0 MB** (2,976–3,008 KB) | 0.0% CPU, 0.02 s CPU time, 2 threads, no idle wakeups |
+| Panel open | **3.70–3.74 MB** | capsule surface only while open |
+| Panel after drags | **3.70 MB** | no growth from repeated commits |
+| Panel closed | **3.04–3.20 MB** | returns near idle |
+
+RSS is about 9–10 MB; the rest is shared clean pages that are not charged as footprint. A drag cycle adds only milliseconds of CPU: the parent process used about 0.08 s over repeated drags with event logging on. The helper child that commits Night Shift exits at once.
+
+For comparison, on the same machine:
+
+| Approach | Footprint |
+| --- | --- |
+| Bare AppKit process | 4.9 MB |
+| AppKit + one `NSStatusItem` | 8.0 MB |
+| Earlier AppKit build | 8.8–12 MB |
+| AppKit `NSPopover` during open | 60–70 MB spikes |
+| System-hosted `ControlWidget` extension | 8.5 MB resident |
+| Raw app with Carbon event loop | 4.4–4.8 MB idle, 5.3–5.8 MB open |
+| **Moonshift** | **~3.0 MB idle, ~3.7 MB open** |
+
+## Install
+
+Requirements: macOS 26 or later, and the Apple Command Line Tools (`clang` and `make`). No Xcode project or full Xcode install is needed.
+
+```sh
+git clone https://github.com/aayushkrm/Moonshift.git
+cd Moonshift
+make
+open Moonshift.app
+```
+
+Move `Moonshift.app` to `/Applications` (and add it to Login Items if you want it at login). It has no Dock icon (`LSUIElement`).
+
+Want the old AppKit build? `make clean && make appkit` builds it from `main-appkit.m` (macOS 11+, about 9–12 MB). `make clean && make` switches back.
+
+## Use
+
+- Click the moon icon in the menu bar. A compact dark capsule opens under it with a slider and a round X button.
+- Drag the slider. Night Shift changes once, on mouse-up, not during the drag. Slider 0 turns Night Shift off.
+- Click the round X to quit. Click the moon icon again to close the panel.
+- The moon icon is fixed at `screen width - 484` (956 on a 1440-wide screen), left of the status cluster. To pin it elsewhere, change the offset in `ChooseIconX` in `main.c` and rebuild. It does not move, and Moonshift writes no preferences.
+
+Optional: grant Moonshift Accessibility permission (System Settings → Privacy & Security → Accessibility). Then a click outside closes the panel, Esc closes it, Return commits, and arrow keys step the value by 1. Without that permission Moonshift creates no event tap and needs no permission at all.
+
+## Under the hood
+
+- **Windows without AppKit.** SkyLight creates both windows directly. The moon icon is a fixed 24×24 window at status level (25) with a 2× `CALayer` surface for alpha. The capsule is a 232×50 window at floating level (3) with a 2× layer surface for smooth rounded corners, its top hump, and the dark translucent fill. The panel window and its surface exist only while the panel is open. Window shadows are disabled and there is no background blur, so no halo appears outside the shape.
+- **Direct drawing, no image copies.** CoreGraphics draws the capsule, hump, border, round X button, track, and knob as vectors. The 17 pt crescent moon matches the neighboring 13–17 pt status icons and is rasterized directly into the icon's RGBA buffer at launch with a 4×4 supersample, so it creates no CoreGraphics path or clip cache. The layer image shares the bitmap buffer through `CGImageCreate`; there is no second CGImage copy. No image masks, ImageIO, CoreText, or font caches are loaded. The panel has no labels.
+- **Event port instead of Carbon.** Moonshift reads the SkyLight connection event port (`SLSGetEventPort`) through a `CFMachPort` source on `CFRunLoopRun` and drains it with `SLEventCreateNextEvent`. Two masks request left mouse down, up, and drag. There is no Carbon event dispatcher, no timer, and no polling. Because the app never becomes active, WindowServer sends clicks as background events; clicks outside the moon icon and panel are ignored.
+- **Tiny helper for Night Shift.** CoreBrightness never loads into the menu bar process. Opening the panel runs `moonshift-cli --get-percent` (under 10 ms). A slider commit spawns `moonshift-cli --set N` (20–30 ms child) with `posix_spawn`, so the parent page tables are not copied. `SIGCHLD` is ignored and the child is reaped immediately. `moonshift-cli` sits next to the app binary and is built by `make`.
+- **Nothing wakes up when idle.** No timers, no run-loop timers, no polling thread, no preferences, no LaunchServices chatter. The second thread is a sleeping libdispatch worker; the main thread waits on the event port. `malloc_zone_pressure_relief` runs after each panel close.
+- **Spaces.** The icon and panel join a temporary sticky space (the same trick SketchyBar uses) to stay visible across Spaces. This Mac has one Space, so that behavior is not verified here.
+
+## Terminal tools
+
+Two tiny helpers are built into the bundle.
+
+Interactive terminal slider:
+
+```sh
+Moonshift.app/Contents/MacOS/moonshift-ui
+```
+
+Arrow keys or `+` / `-` adjust, Enter applies once and exits, `q` quits with no change.
+
+One-shot setter and getter, no window:
+
+```sh
+BIN=Moonshift.app/Contents/MacOS/moonshift-cli
+$BIN --get          # prints the strength percent, or "off"
+$BIN --get-percent  # prints the strength percent always
+$BIN --set 70       # sets strength to 70 percent
+$BIN --set 0        # turns Night Shift off
+$BIN --off
+$BIN --on
+```
+
+## Limits
+
+- Moonshift uses private SkyLight calls for windows, the layer surface, the event port, and event masks. A macOS update can break them. If that happens, run `make clean && make appkit` for the AppKit fallback.
+- The bundled `moonshift-cli` must stay next to the `Moonshift` binary. If it is missing, the slider moves but Night Shift does not change.
+- The moon icon is not a system status item. Control Center cannot reorder it, a new menu bar item can overlap it, and it has a fixed position. It uses a black crescent with a thin white rim so it stays visible on light and dark wallpapers; it does not match the system's single-color wallpaper tint.
+- Main display only; a hidden menu bar is not handled.
+- Without Accessibility permission, a click outside does not close the panel and keyboard keys are not captured.
+- One instance runs at a time. There is no Dock icon.
+- The background event mask also wakes the process on left clicks in other apps (measured about 0.02 s CPU per 25 clicks with logging on). This is the cost of receiving clicks with no permissions; avoiding it needs Carbon (+1.7 MB) or Accessibility.
+
+Set `MOONSHIFT_LOG=/tmp/moonshift.log` to log events when starting the binary directly.
+
+## Rejected routes
+
+- **AppKit `NSStatusItem`:** 8–12 MB; the status bar machinery is the main cost.
+- **System-hosted `ControlWidget` (macOS 26+):** a hand-built WidgetKit extension worked and appeared in the menu bar, but its process stayed resident at 8.5 MB and `OpenIntent` failed under ad-hoc signing (`CHSErrorDomain Code=1107`, no LinkAction).
+- **Full-screen dismiss overlay:** empty windows rendered opaque, non-retained backing was rejected by SkyLight, and a transparent overlay added about 5 MB.
+- **Carbon event dispatcher:** worked without permissions, but `RunApplicationEventLoop` alone added about 1.7 MB.
+- **In-process CoreBrightness:** retained about 350–400 KB after the first commit and grew to 4.0–4.4 MB; moved to the helper.
+- **Background blur and window shadows:** blurred the transparent margins around the capsule and added halo artifacts; disabled.
+
+## Credits
+
+The idea and the `CBBlueLightClient` approach come from [night-shift-slider](https://github.com/fredericocurti/night-shift-slider) by Frederico Vilela Curti (MIT), which credits [@jenghis](https://github.com/jenghis). The `CBBlueLightStatus` layout follows [nightlight](https://github.com/smudge/nightlight) (MIT), a CLI that uses the same one-client, one-commit pattern and exits at once. The SkyLight window, surface, sticky-space, and event-port patterns were informed by [SketchyBar](https://github.com/FelixKratz/SketchyBar) and [JankyBorders](https://github.com/FelixKratz/JankyBorders) by Felix Kratz (GPL-3.0); Moonshift uses its own implementation. `CBBlueLightClient` and SkyLight are private Apple APIs, so a future macOS release can change or remove them.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
