@@ -174,7 +174,7 @@ Set `MOONSHIFT_LOG=/tmp/moonshift.log` to log events when starting the binary di
 ## Rejected routes
 
 - **AppKit `NSStatusItem`:** 8–12 MB; the status bar machinery is the main cost.
-- **System-hosted `ControlWidget` (macOS 26+):** a hand-built WidgetKit extension worked and appeared in the menu bar, but its process stayed resident at 8.5 MB and `OpenIntent` failed under ad-hoc signing (`CHSErrorDomain Code=1107`, no LinkAction).
+- **System-hosted `ControlWidget` (macOS 26+):** a hand-built WidgetKit extension can appear as a button in the Control Center gallery (with `_NSExtensionMain` as the entry point), but its extension process sits at about 8–8.6 MB footprint. Pressing a custom button also needs Xcode-generated AppIntents metadata plus matching intent code in the host app; without that, the press fails with `CHSErrorDomain Code=1107` (`Encountered action intent without linkAction`).
 - **Full-screen dismiss overlay:** empty windows rendered opaque, non-retained backing was rejected by SkyLight, and a transparent overlay added about 5 MB.
 - **Carbon event dispatcher:** worked without permissions, but `RunApplicationEventLoop` alone added about 1.7 MB.
 - **In-process CoreBrightness:** retained about 350–400 KB after the first commit and grew to 4.0–4.4 MB; moved to the helper.
