@@ -747,8 +747,8 @@ static void OnEventPort(CFMachPortRef port, void *message, CFIndex size, void *c
 
 static CGFloat ChooseIconX(void) {
     // Fixed slot: left of the live-activity pill and status cluster
-    // (956 on a 1440 wide screen). Edit this offset to pin it elsewhere.
-    return ClampIconX(gScreenW - 484.0);
+    // (890 on a 1440 wide screen). Edit this offset to pin it elsewhere.
+    return ClampIconX(gScreenW - 550.0);
 }
 
 int main(void) {
