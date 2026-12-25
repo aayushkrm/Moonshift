@@ -46,6 +46,7 @@ extern CGError SLSOrderWindow(int cid, uint32_t wid, int mode, uint32_t relative
 extern CGError SLSSetWindowLevel(int cid, uint32_t wid, int level);
 extern CGError SLSReleaseWindow(int cid, uint32_t wid);
 extern CGError SLSGetDisplayMenubarHeight(uint32_t did, uint32_t *height);
+extern int SLSGetAppearanceThemeLegacy(void);
 extern int SLSSpaceCreate(int cid, int one, int zero);
 extern CGError SLSSpaceSetAbsoluteLevel(int cid, int sid, int level);
 extern CGError SLSShowSpaces(int cid, CFArrayRef space_list);
@@ -94,6 +95,7 @@ static Win gPanel = {0};
 static bool gPanelOpen = false;
 static bool gDragging = false;
 static bool gIconDown = false;
+static bool gIconWhite = true;
 static bool gQuitDown = false;
 static int gValue = 0;
 static int gLastApplied = -1;
@@ -331,51 +333,63 @@ static void DestroyWindow(Win *w) {
 
 // ---- Drawing ----
 
-// Draw the crescent directly into the layer's RGBA pixel buffer. A 4x4
+// Draw the solid crescent directly into the layer's RGBA pixel buffer. A 4x4
 // supersample per pixel gives smooth edges at startup without any CoreGraphics
-// path, clip, or curve cache.
+// path, clip, or curve cache. The shape is white in Dark mode and black in
+// Light mode, like the neighboring template status icons.
 static void DrawIcon(void) {
     const int W = (int)gIcon.pw, H = (int)gIcon.ph;
     const CGFloat c1x = 12.0, c1y = 12.0;
     const CGFloat mR2 = 8.5 * 8.5, mr2 = 7.24 * 7.24;
     const CGFloat m2x = c1x + 3.27, m2y = c1y + 2.10;
-    const CGFloat hR2 = 9.5 * 9.5, hr2 = 8.1 * 8.1;
-    const CGFloat h2x = c1x + 3.65, h2y = c1y + 2.34;
     unsigned char *px = gIcon.pixels;
+    const unsigned int ink = gIconWhite ? 255u : 0u;
     for (int row = 0; row < H; row++) {
         for (int col = 0; col < W; col++) {
-            int mHit = 0, hHit = 0;
+            int hit = 0;
             for (int sy = 0; sy < 4; sy++) {
                 CGFloat y = 24.0 - ((CGFloat)row + ((CGFloat)sy + 0.5) * 0.25) * 0.5;
                 for (int sx = 0; sx < 4; sx++) {
                     CGFloat x = ((CGFloat)col + ((CGFloat)sx + 0.5) * 0.25) * 0.5;
                     CGFloat dx = x - c1x, dy = y - c1y;
-                    CGFloat d2 = dx * dx + dy * dy;
-                    if (d2 <= hR2) {
-                        CGFloat ex = x - h2x, ey = y - h2y;
-                        if (ex * ex + ey * ey > hr2) hHit++;
-                    }
-                    if (d2 <= mR2) {
+                    if (dx * dx + dy * dy <= mR2) {
                         CGFloat ex = x - m2x, ey = y - m2y;
-                        if (ex * ex + ey * ey > mr2) mHit++;
+                        if (ex * ex + ey * ey > mr2) hit++;
                     }
                 }
             }
-            CGFloat ha = (CGFloat)hHit * (0.88 / 16.0);
-            CGFloat ma = (CGFloat)mHit / 16.0;
-            // Dark crescent over the white rim, premultiplied BGRA.
-            CGFloat r = 0.07 * ma + ha * (1.0 - ma);
-            CGFloat g = 0.07 * ma + ha * (1.0 - ma);
-            CGFloat b = 0.08 * ma + ha * (1.0 - ma);
-            CGFloat a = ma + ha * (1.0 - ma);
+            unsigned int a = (unsigned int)((hit * 255 + 8) / 16);
+            unsigned int v = (ink * a + 127u) / 255u;
             size_t i = ((size_t)row * (size_t)W + (size_t)col) * 4;
-            px[i + 0] = (unsigned char)lround(b * 255.0);
-            px[i + 1] = (unsigned char)lround(g * 255.0);
-            px[i + 2] = (unsigned char)lround(r * 255.0);
-            px[i + 3] = (unsigned char)lround(a * 255.0);
+            px[i + 0] = (unsigned char)v;
+            px[i + 1] = (unsigned char)v;
+            px[i + 2] = (unsigned char)v;
+            px[i + 3] = (unsigned char)a;
         }
     }
     FlushWindow(&gIcon);
+}
+
+static void RefreshTheme(void) {
+    bool white = SLSGetAppearanceThemeLegacy() != 0;
+    if (white != gIconWhite) {
+        gIconWhite = white;
+        DrawIcon();
+        LOG("theme changed white=%d\n", (int)white);
+    }
+}
+
+static void OnThemeChanged(CFNotificationCenterRef center, void *observer, CFStringRef name,
+                           const void *object, CFDictionaryRef info) {
+    (void)center;
+    (void)observer;
+    (void)name;
+    (void)object;
+    (void)info;
+    CFRunLoopPerformBlock(CFRunLoopGetMain(), kCFRunLoopCommonModes, ^{
+        RefreshTheme();
+    });
+    CFRunLoopWakeUp(CFRunLoopGetMain());
 }
 
 static void AddRoundedRect(CGContextRef ctx, CGRect r, CGFloat radius) {
@@ -734,7 +748,8 @@ int main(void) {
     if (SLSGetDisplayMenubarHeight(CGMainDisplayID(), &mbh) == kCGErrorSuccess && mbh > 0 && mbh < 80) {
         gMenuBarH = (CGFloat)mbh;
     }
-    LOG("start cid=%d screen=%.0fx%.0f menubar=%.0f\n", gCid, gScreenW, gScreenH, gMenuBarH);
+    gIconWhite = SLSGetAppearanceThemeLegacy() != 0;
+    LOG("start cid=%d screen=%.0fx%.0f menubar=%.0f white=%d\n", gCid, gScreenW, gScreenH, gMenuBarH, (int)gIconWhite);
 
     CGFloat iconX = ChooseIconX();
     CGFloat iconY = floor((gMenuBarH - kIconSize) / 2.0);
@@ -761,6 +776,10 @@ int main(void) {
             CFRelease(machPort);
         }
     }
+
+    CFNotificationCenterAddObserver(CFNotificationCenterGetDistributedCenter(), NULL,
+        OnThemeChanged, CFSTR("AppleInterfaceThemeChangedNotification"), NULL,
+        CFNotificationSuspensionBehaviorDeliverImmediately);
 
     LOG("ready icon x=%.0f wid=%u portErr=%d\n", iconX, gIcon.wid, portErr);
     CFRunLoopRun();

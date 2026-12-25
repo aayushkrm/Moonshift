@@ -17,7 +17,7 @@ CODESIGN_FLAGS = --force --sign "$(SIGN_ID)" $(if $(filter -,$(SIGN_ID)),,--opti
 HELPER_CFLAGS := -Os -ffunction-sections -fdata-sections -Wl,-dead_strip -mmacosx-version-min=11.0 -Wall -Wextra $(ARCHS)
 
 # The raw menu bar app: SkyLight, CoreGraphics, QuartzCore, libobjc.
-RAW_CFLAGS := -Os -ffunction-sections -fdata-sections -Wl,-dead_strip -mmacosx-version-min=26.0 -Wall -Wextra $(ARCHS)
+RAW_CFLAGS := -Os -ffunction-sections -fdata-sections -Wl,-dead_strip -mmacosx-version-min=26.0 -Wall -Wextra -fblocks $(ARCHS)
 RAW_LIBS   := -framework CoreGraphics -framework CoreFoundation \
               -framework QuartzCore -F /System/Library/PrivateFrameworks -framework SkyLight -lobjc
 
