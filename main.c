@@ -48,6 +48,8 @@ extern CGError SLSReleaseWindow(int cid, uint32_t wid);
 extern CGError SLSGetDisplayMenubarHeight(uint32_t did, uint32_t *height);
 extern int SLSGetAppearanceThemeLegacy(void);
 extern int SLSSpaceCreate(int cid, int one, int zero);
+extern CFArrayRef SLSCopySpaces(int cid, uint64_t mask);
+extern void SLSAddWindowsToSpaces(int cid, CFArrayRef windows, CFArrayRef spaces);
 extern CGError SLSSpaceSetAbsoluteLevel(int cid, int sid, int level);
 extern CGError SLSShowSpaces(int cid, CFArrayRef space_list);
 extern CGError SLSSpaceAddWindowsAndRemoveFromSpaces(int cid, int sid, CFArrayRef array, int seven);
@@ -297,6 +299,19 @@ static CFArrayRef ArrayOfU32(const uint32_t *values, size_t count) {
         CFRelease(number);
     }
     return array;
+}
+
+// Put the icon window in every user Space, so each desktop's menu bar owns
+// a copy that stays with that desktop. A private sticky space keeps the panel
+// visible if you switch Space while it is open.
+static void AddIconToSpaces(uint32_t wid) {
+    CFArrayRef spaces = SLSCopySpaces(gCid, 0x7);
+    if (spaces == NULL) return;
+    CFArrayRef windows = ArrayOfU32(&wid, 1);
+    SLSAddWindowsToSpaces(gCid, windows, spaces);
+    LOG("icon in %ld spaces\n", (long)CFArrayGetCount(spaces));
+    CFRelease(windows);
+    CFRelease(spaces);
 }
 
 // Keep the window visible on every Space by moving it to a dedicated space
@@ -761,7 +776,7 @@ int main(void) {
     if (iconY < 0) iconY = 0;
     CGRect iconFrame = { { iconX, iconY }, { kIconSize, kIconSize } };
     if (!MakeWindow(&gIcon, iconFrame, kLevelStatus)) return 1;
-    MakeSticky(gIcon.wid);
+    AddIconToSpaces(gIcon.wid);
     DrawIcon();
     SLSOrderWindow(gCid, gIcon.wid, kOrderFront, 0);
     CGError maskErr = SLSSetEventMask(gCid, MouseMask());
