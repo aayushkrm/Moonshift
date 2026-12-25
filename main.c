@@ -185,8 +185,8 @@ static bool ApplyPercent(int percent) {
 // The app never becomes active, so WindowServer treats its windows as
 // background windows. Both the connection mask and the background mask are
 // needed for clicks on the icon and panel to reach the event port. The
-// background mask also sends left clicks from other apps; the event handler
-// ignores any click outside our own controls.
+// background mask also sends left clicks from other apps; a click outside the
+// panel closes it.
 static CGEventMask MouseMask(void) {
     return CGEventMaskBit(kCGEventLeftMouseDown) |
            CGEventMaskBit(kCGEventLeftMouseUp) |
@@ -583,8 +583,9 @@ static void OpenPanel(void) {
 }
 
 // Optional: if the app is trusted for Accessibility, an active event tap
-// adds click-outside-to-close and the old keyboard controls. Without that
-// permission no tap is created and nothing is added to the run loop.
+// adds the keyboard controls (Esc closes, Return commits, arrow keys step).
+// Clicking outside the panel closes it without a tap. Without permission no
+// tap is created and nothing is added to the run loop.
 static void AdjustValue(int delta) {
     int v = gValue + delta;
     if (v < 0) v = 0;
@@ -663,6 +664,10 @@ static void HandleDown(CGPoint p) {
     }
     if (!gPanelOpen) return;
     CGPoint l = ToLocal(&gPanel, p);
+    if (l.x < 0.0 || l.y < 0.0 || l.x > kPanelW || l.y > kPanelH) {
+        ClosePanel();
+        return;
+    }
     if (InsideRect(SliderHitRect(), l)) {
         gDragging = true;
         UpdateValueFromLocalX(l.x);
